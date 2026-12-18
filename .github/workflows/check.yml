@@ -1,0 +1,38 @@
+name: Bookstore evidence
+on:
+  push:
+    branches: [codex/bookstore]
+    paths: ['.github/workflows/**', 'verify.py', 'deploy.py', 'k8s/**', 'grafana/**', 'prometheus/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: ese-bookstore
+          version: v0.27.0
+          node_image: kindest/node:v1.32.2
+      - name: Deploy published images
+        run: |
+          python deploy.py rax909 v1
+          docker cp ese-bookstore-control-plane:/var/lib/kubelet/pki/kubelet.crt /tmp/node.crt
+          openssl x509 -in /tmp/node.crt -noout -ext subjectAltName
+          python -m pip install playwright
+          python -m playwright install chromium
+          python verify.py
+      - if: always()
+        run: |
+          kubectl -n bookstore get pods,svc,pvc -o wide | tee evidence/cluster.txt
+          kubectl -n bookstore get events --sort-by=.lastTimestamp | tail -30
+          kubectl -n bookstore logs deploy/grafana --tail=15
+          kubectl -n bookstore logs deploy/prometheus --tail=10
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bookstore-evidence
+          path: evidence/
