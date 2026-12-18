@@ -1,13 +1,14 @@
 name: Bookstore evidence
 on:
   push:
-    branches: [codex/bookstore]
+    branches: [ankitsinghyadav/bookstore]
     paths: ['.github/workflows/**', 'verify.py', 'deploy.py', 'k8s/**', 'grafana/**', 'prometheus/**']
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   verify:
+    if: github.repository == 'ankitsinghyadav0/SSED-ESE-Set-A' && github.ref == 'refs/heads/ankitsinghyadav/bookstore'
     runs-on: ubuntu-latest
     timeout-minutes: 18
     steps:
@@ -19,16 +20,22 @@ jobs:
           node_image: kindest/node:v1.32.2
       - name: Deploy published images
         run: |
-          python deploy.py rax909 v1
+          mkdir -p evidence
+          for image in postgres:16-alpine rax909/bookstore-backend:v1 rax909/bookstore-frontend:v1 prom/prometheus:v3.5.0 grafana/grafana:11.6.5; do
+            docker pull "$image"
+            kind load docker-image "$image" --name ese-bookstore
+          done
           docker cp ese-bookstore-control-plane:/var/lib/kubelet/pki/kubelet.crt /tmp/node.crt
           openssl x509 -in /tmp/node.crt -noout -ext subjectAltName
+          python deploy.py rax909 v1 --kind-cert /tmp/node.crt
           python -m pip install playwright
           python -m playwright install chromium
           python verify.py
       - if: always()
         run: |
+          mkdir -p evidence
           kubectl -n bookstore get pods,svc,pvc -o wide | tee evidence/cluster.txt
-          kubectl -n bookstore get events --sort-by=.lastTimestamp | tail -30
+          kubectl -n bookstore get events --sort-by=.lastTimestamp | tail -30 | tee evidence/events.txt
           kubectl -n bookstore logs deploy/grafana --tail=15
           kubectl -n bookstore logs deploy/prometheus --tail=10
       - uses: actions/upload-artifact@v4
@@ -36,3 +43,13 @@ jobs:
         with:
           name: bookstore-evidence
           path: evidence/
+
+
+      - name: Save isolated test results
+        if: always()
+        run: |
+          git config user.name ankitsinghyadav
+          git config user.email 202742626+ankitsinghyadav0@users.noreply.github.com
+          git add evidence/
+          git diff --cached --quiet || git commit -m "Record Kind deployment checks and browser evidence"
+          git push origin HEAD:ankitsinghyadav/bookstore

@@ -8,7 +8,7 @@ def run(*args, data=None):
 def apply(path):
     run('kubectl', 'apply', '-f', str(path))
 
-def deploy(owner, tag):
+def deploy(owner, tag, cert=None):
     apply('k8s/00-namespace.yaml')
     sources = {'prom-config':'prometheus/prometheus.yml','panels':'grafana/dashboard.json',
                'datasources':'grafana/source.yaml','dashboards':'grafana/provider.yaml',
@@ -17,6 +17,11 @@ def deploy(owner, tag):
         path = Path(source)
         config = dict(apiVersion='v1',kind='ConfigMap',metadata=dict(name=key,namespace='bookstore'),
                       data={path.name:path.read_text()})
+        if key == 'prom-config' and cert:
+            config['data']['node.crt'] = Path(cert).read_text()
+            config['data'][path.name] = config['data'][path.name].replace(
+                '/var/run/secrets/kubernetes.io/serviceaccount/ca.crt',
+                '/etc/prometheus/node.crt\n      server_name: ese-bookstore-control-plane')
         run('kubectl','apply','-f','-',data=json.dumps(config))
     for template in sorted(Path('k8s').glob('*.yaml')):
         if template.name.startswith('00'):
@@ -41,6 +46,7 @@ if __name__ == '__main__':
     parser.add_argument('owner',help='Docker Hub username')
     parser.add_argument('tag')
     parser.add_argument('--publish',action='store_true')
+    parser.add_argument("--kind-cert")
     args = parser.parse_args()
     if not re.fullmatch('[a-z0-9_-]+',args.owner) or not re.fullmatch('[a-zA-Z0-9_][a-zA-Z0-9_.-]*',args.tag):
         parser.error('Invalid image owner or tag')
@@ -50,4 +56,4 @@ if __name__ == '__main__':
             run('docker','build','-t',image,service)
             run('docker','push',image)
             print(f'https://hub.docker.com/r/{args.owner}/bookstore-{service}/tags')
-    deploy(args.owner,args.tag)
+    deploy(args.owner,args.tag,args.kind_cert)
