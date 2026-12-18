@@ -1,24 +1,55 @@
-﻿# Online Bookstore | Set A
+# Online Bookstore | Set A
 
-Ankit Singh Yadav | 202401100300050 | [PR draft](PR.md)
+Ankit Singh Yadav | 202401100300050 | Morning shift
 
-[Original paper](EXAM.md) | [Local test output](evidence/local.txt)
+[Submission branch](https://github.com/ankitsinghyadav0/SSED-ESE-Set-A/tree/ankitsinghyadav/bookstore) · [Set A paper](EXAM.md) · [Verification evidence](evidence/)
 
-The supplied link identifies the paper as AI316B. The accompanying message says AI310B. Verify the course code before submitting. Local checks used Vite, Express and PostgreSQL on Windows. The React production build passed. Registry publication, live Kubernetes, Prometheus and Grafana evidence are pending.
+The application uses the supplied React, Express and PostgreSQL starter. The morning-shift notice lists AI310B and the linked paper lists AI316B.
+
+## Verified deployment
+
+The [Kind verification run](https://github.com/ankitsinghyadav0/SSED-ESE-Set-A/actions/runs/50226731764) passed. [All five pods](evidence/cluster.txt) were ready, PostgreSQL had a Bound 1 GiB claim, and the frontend received NodePort 31681. The [browser](evidence/catalogue.png) loaded two books and the [demo order](evidence/order.png) returned HTTP 201.
+
+[Both scrape targets](evidence/targets.json) were UP. The Prometheus API returned 0.952 requests/s and 0.0094 CPU cores across the namespace. Status counts included 105 controlled HTTP 503 responses. The 5xx rule moved from [Pending](evidence/pending.png) to [Firing](evidence/alert.png) with a healthy [rule evaluation](evidence/alert.json). The test removed the simulated error route after capture.
+
+| Service | Local URL during port forwarding | Evidence |
+| --- | --- | --- |
+| Campus Bookstore | http://localhost:8080 | [Catalogue](evidence/catalogue.png) and [order](evidence/order.png) |
+| Backend API via Nginx | http://localhost:8080/api/books | [Responses](evidence/api.txt) and [metrics](evidence/metrics.txt) |
+| Prometheus | http://localhost:9090/targets | [Targets](evidence/targets.png) and [results](evidence/queries.json) |
+| Grafana | http://localhost:3001/d/bookstore/online-bookstore-monitoring | [Dashboard](evidence/dashboard.png) and [alert](evidence/alert.png) |
+
+The hosted runner removes its Kind cluster when the job ends. The local URLs work after deployment and port forwarding.
+
+### Published images
+
+- [rax909/bookstore-frontend:v1](https://hub.docker.com/r/rax909/bookstore-frontend/tags)
+- [rax909/bookstore-backend:v1](https://hub.docker.com/r/rax909/bookstore-backend/tags)
+
+[Registry digests](evidence/registry.txt) appear in backend, frontend order.
 
 ## Q1 | Build and deploy
 
-Fork https://github.com/atindeRR/SSED-ESE-Set-A and clone your fork. Apply the supplied changes to a branch in that clone. Use a fresh lab cluster with a default StorageClass, permission to create cluster RBAC and a Docker engine matching the node architecture. Install Python 3.9+, Docker and kubectl. Create public Docker Hub repositories named bookstore-backend and bookstore-frontend. In PowerShell from the project root run
+Use a cluster with a default StorageClass and permission to create cluster RBAC. Install Python 3.9+, kubectl, Docker and Kind. For a fresh single-node Kind lab, run the following in PowerShell. The certificate is the public kubelet serving certificate for this specific node.
 
 ~~~powershell
-kubectl config current-context
-docker login
-$owner = "rax909"
-python deploy.py $owner v1 --publish
+git clone --branch ankitsinghyadav/bookstore https://github.com/ankitsinghyadav0/SSED-ESE-Set-A.git
+cd SSED-ESE-Set-A
+kind create cluster --name ese-bookstore --image kindest/node:v1.32.2
+docker cp ese-bookstore-control-plane:/var/lib/kubelet/pki/kubelet.crt node.crt
+python deploy.py rax909 v1 --kind-cert node.crt
 kubectl -n bookstore get pods,svc,pvc
 ~~~
 
-The script pushes both images and prints their registry links. Record those URLs and the tag here after deployment. Use a fresh tag for changes. Omit --publish to reuse existing images. Run the script instead of applying the template directory directly. It generates two random passwords on first use, preserves the existing Secret, substitutes image names and loads the Prometheus and Grafana files into ConfigMaps. After editing monitoring files, rerun the script and restart the monitoring deployments.
+For other clusters with CA-signed kubelet certificates, use 'python deploy.py rax909 v1'. To publish new images to your own Docker Hub account, use a new tag and your username.
+
+~~~powershell
+docker login
+$owner = Read-Host 'Docker Hub username'
+python deploy.py $owner v2 --publish
+~~~
+
+With --publish the script pushes both images and prints their registry links. Use a fresh tag for changes. Omit --publish to reuse existing images. Run the script instead of applying the template directory directly. It generates two random passwords on first use, preserves the existing Secret, substitutes image names and loads the Prometheus and Grafana files into ConfigMaps. After editing monitoring files, rerun the script and restart the monitoring deployments.
 
 Check five ready pods, frontend NodePort, internal ClusterIP services and a Bound books claim. Nginx forwards /api and /metrics to backend:3000. The API connects to postgres:5432 using DATABASE_URL. The PVC persists books. Orders are demo acknowledgments.
 
@@ -93,7 +124,8 @@ try {
 
 Expect 503 responses. Watch http://localhost:3001/alerting/list and capture Pending and Firing. Confirm recovery after the window clears. If a forward drops, restart it.
 
-## Submission checklist
+## Automated verification
 
-Save cluster output, catalogue, order, metrics, target status, three query results, dashboard and alert screenshots in evidence/. Update this file with actual deployment and registry URLs. Commit and push to your fork. Open a PR to the instructor main branch with your name, university roll number, deployment details, application URL and summary of both tasks. Identify localhost links as local forwards. Submit the fork URL, mandatory PR URL, source, configuration, README and evidence on Moodle.
+[Verification workflow](.github/workflows/check.yml) creates a disposable cluster and loads the published AMD64 images. The [browser test](verify.py) runs only against the named Kind context, submits a demo order, generates controlled errors and captures evidence. The test disables the error route during cleanup.
 
+[Request rate](evidence/query1.png) · [Status counts](evidence/query2.png) · [Container CPU](evidence/query3.png) · [Alert evaluation](evidence/alert.json)
